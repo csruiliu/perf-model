@@ -17,6 +17,10 @@ import numpy as np
 
 from cxi_model.constants import (
     ALL_CNTRS,
+    EAGER_EXTRA_MAX_SIZE,
+    EAGER_EXTRA_REQ_PKTS,
+    EAGER_EXTRA_REQ_SIDE,
+    LARGE_MSG_PKT_FACTOR,
     MTU,
     NUM_ALL_CNTRS,
     NUM_HIST_CNTRS,
@@ -93,7 +97,33 @@ def build_matrix_a(msg_size_sets: np.ndarray) -> np.ndarray:
             msg_size, num_data_pkts, _tc_assignment(TC_DATA, int(msg_size))
         )
 
+        # ----------------------------------------------------------
+        # Calibrated extra 64 B request packets of eager messages
+        # ----------------------------------------------------------
+        if EAGER_EXTRA_REQ_PKTS > 0 and msg_size <= EAGER_EXTRA_MAX_SIZE:
+            _add_extra_request_pkts(matrix_a, msg_idx, num_msg_sizes)
+
     return matrix_a
+
+
+def _add_extra_request_pkts(matrix_a: np.ndarray, msg_idx: int, num_msg_sizes: int) -> None:
+    """
+    Add EAGER_EXTRA_REQ_PKTS 64 B request-class packets to one eager message.
+
+    "sender"  : the data sender transmits them (sender TX, receiver RX).
+    "receiver": the data receiver transmits them (receiver TX, sender RX).
+    """
+    n_extra = EAGER_EXTRA_REQ_PKTS
+    send_col = msg_idx
+    recv_col = num_msg_sizes + msg_idx
+    tx_col, rx_col = (
+        (send_col, recv_col) if EAGER_EXTRA_REQ_SIDE == "sender" else (recv_col, send_col)
+    )
+
+    matrix_a[TX_HIST_SLICE.start, tx_col] += n_extra  # 64 B bucket
+    matrix_a[TX_TC_SLICE.start + TC_DATA, tx_col] += n_extra
+    matrix_a[RX_HIST_SLICE.start, rx_col] += n_extra
+    matrix_a[RX_TC_SLICE.start + TC_DATA, rx_col] += n_extra
 
 
 def _message_to_histogram(msg_size: int) -> np.ndarray:
@@ -121,7 +151,8 @@ def _message_to_histogram(msg_size: int) -> np.ndarray:
         num_full_mtu = msg_size // MTU
         remainder = msg_size % MTU
 
-        hist_counters[_packet_to_bucket(MTU)] += num_full_mtu
+        # Calibrated full-size packet count (LARGE_MSG_PKT_FACTOR = 1.0 keeps size // MTU)
+        hist_counters[_packet_to_bucket(MTU)] += round(num_full_mtu * LARGE_MSG_PKT_FACTOR)
 
         if remainder > 0:
             for upper, buckets in SUB_MTU_MAP:
@@ -195,7 +226,8 @@ def _ack_histogram(msg_size: int) -> np.ndarray:
         n_full = msg_size // MTU
         remainder = msg_size % MTU
 
-        hist_counters[0] += n_full
+        # One ACK per full-size data packet, so it follows the same calibration
+        hist_counters[0] += round(n_full * LARGE_MSG_PKT_FACTOR)
         if remainder > 0:
             hist_counters[0] += 1
 

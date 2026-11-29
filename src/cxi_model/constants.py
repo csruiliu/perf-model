@@ -198,3 +198,34 @@ FIT_REL_TOL_LADDER: tuple[float, ...] = (1e-4, 1e-5, 1e-6, 1e-7)
 # reproduces A x_k = y_hat*_k up to solver precision.
 OBJ_ABS_TOL: float = 1e-2
 OBJ_REL_TOL: float = 1e-3
+
+# =============================================================
+# Packet-signature calibration
+#
+# Measured corrections to the packet signature of one message, applied by
+# matrix_builder.build_matrix_a. Each default below states its evidence.
+# =============================================================
+
+# Extra 64 B request-class (TC_DATA) packets per eager message.
+# OMB ping-pong runs at 8 B and 64 B show 3 packets per message
+# (data + ACK + one extra 64 B request), while the base model has 2.
+EAGER_EXTRA_REQ_PKTS: int = 1
+
+# NIC that sends the extra packet: "sender" (same direction as the data)
+# or "receiver" (opposite direction). Ping-pong runs cannot tell the two
+# apart; confirm with a one-direction osu_bw run.
+EAGER_EXTRA_REQ_SIDE: str = "sender"
+
+# Largest message size (bytes) the extra packet applies to.
+# Confirmed at 8 B and 64 B; assumed for all eager sizes until measured.
+EAGER_EXTRA_MAX_SIZE: int = RDZV_THRESHOLD
+
+# Full-size (MTU) packets per above-MTU message, relative to msg_size // MTU.
+# 1.0 = uncalibrated. Set from a single-size run as
+#   observed full-size packets per message / (msg_size // MTU).
+# Multi-MiB runs suggest about 1.15, which must be confirmed before use.
+LARGE_MSG_PKT_FACTOR: float = 1.0
+
+assert EAGER_EXTRA_REQ_SIDE in ("sender", "receiver"), "EAGER_EXTRA_REQ_SIDE must be 'sender' or 'receiver'"
+assert EAGER_EXTRA_REQ_PKTS >= 0, "EAGER_EXTRA_REQ_PKTS must be non-negative"
+assert LARGE_MSG_PKT_FACTOR > 0, "LARGE_MSG_PKT_FACTOR must be positive"
