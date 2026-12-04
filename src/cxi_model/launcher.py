@@ -42,6 +42,14 @@ def main():
         help="Reference Host",
     )
 
+    parser.add_argument(
+        "-w",
+        "--window_s",
+        type=float,
+        default=None,
+        help="Counter window length in seconds; if given, background traffic is subtracted",
+    )
+
     args = parser.parse_args()
 
     # Resolve message size set
@@ -55,9 +63,11 @@ def main():
     print("Step 1: Load hardware counters")
     print("=" * 60)
 
-    # Y has shape (num_nodes, 2 * NUM_ALL_CNTRS)
+    # Y has shape (num_nics, 2 * NUM_ALL_CNTRS)
     # The first NUM_ALL_CNTRS columns are TX counters and the next NUM_ALL_CNTRS columns are RX counters
-    y_solver, n_names, nic_recv_msgs = load_counters_single_job(args.counter_dir)
+    # nic_recv_msgs holds L_k (receive-matching totals); send totals are not pre-estimated.
+    # If --window_s is given, idle background traffic is subtracted from Y and L_k.
+    y_solver, n_names, nic_recv_msgs = load_counters_single_job(args.counter_dir, args.window_s)
     # ----------------------------------------------------------
     # Step 2 — Build signature matrix A
     # ----------------------------------------------------------
@@ -79,10 +89,10 @@ def main():
     # Step 3 — Solve global optimization
     # ----------------------------------------------------------
     print("\n" + "=" * 60)
-    print("Step 3: Solve global optimization")
+    print("Step 3: Reconstruct message-size distribution (joint fit + minimum-bin selection)")
     print("=" * 60)
 
-    # X's shape is (num_nodes, 2 * num_msg_size_bins)
+    # X's shape is (num_nics, 2 * num_msg_size_bins)
     vec_x = solve_global(matrix_a, y_solver, n_names, msg_size_sets, nic_recv_msgs)
 
     print_solution_summary(n_names, vec_x, msg_size_sets, nic_recv_msgs)

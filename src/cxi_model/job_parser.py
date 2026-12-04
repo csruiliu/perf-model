@@ -10,13 +10,23 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from cxi_model.constants import ALL_CNTRS, LPE_CNTRS, NUM_ALL_CNTRS, RX_HIST_SLICE, TX_HIST_SLICE
+from cxi_model.constants import (
+    ALL_CNTRS,
+    BACKGROUND_RATES,
+    LPE_CNTRS,
+    NUM_ALL_CNTRS,
+    RX_HIST_SLICE,
+    TX_HIST_SLICE,
+)
 
 
 # =============================================================
 # Top-level loader — single run
 # =============================================================
-def load_counters_single_job(counter_dir: str | Path) -> tuple[np.ndarray, list[str]]:
+def load_counters_single_job(
+    counter_dir: str | Path,
+    window_s: float | None = None,
+) -> tuple[np.ndarray, list[str], dict[str, int]]:
     """
     Load all hardware counters from the three-level results directory.
 
@@ -28,6 +38,10 @@ def load_counters_single_job(counter_dir: str | Path) -> tuple[np.ndarray, list[
     counter_dir : str or Path
         Top-level directory named by SLURM job ID.
         Example: "/pscratch/.../results/OMB_12345678"
+    window_s : float or None
+        Length (seconds) of the job's counter window. If given, background
+        traffic (BACKGROUND_RATES * window_s) is subtracted from every counter,
+        including L_k. If None, counters are used as collected.
 
     Returns
     -------
@@ -43,20 +57,24 @@ def load_counters_single_job(counter_dir: str | Path) -> tuple[np.ndarray, list[
         raise NotADirectoryError(f"Not a directory: {counter_dir}")
 
     print(f"Loading counters from: {counter_dir}")
+    if window_s is not None:
+        if window_s <= 0:
+            raise ValueError(f"window_s must be positive, got {window_s}")
+        print(f"Subtracting background over a {window_s:.1f} s window")
 
     # find and sort all <node>/cxi*/counters.csv files inside counter_dir
     nic_files = sorted(f for f in counter_dir.glob("*/cxi*/counters.csv") if f.is_file())
 
     if len(nic_files) == 0:
         raise FileNotFoundError(
-            f"No node directories with counters.csv found under:\n"
+            f"No NIC directories with counters.csv found under:\n"
             f"  {counter_dir}\n"
-            f"Expected: {counter_dir}/<node_name>/cxi0/counters.csv"
+            f"Expected: {counter_dir}/<node_name>/cxi<k>/counters.csv"
         )
 
     num_nics = len(nic_files)
 
-    # create Y vector with shape (num_nodes, 2 * NUM_ALL_CNTRS)
+    # create Y vector with shape (num_nics, 2 * NUM_ALL_CNTRS)
     vector_y = np.zeros((num_nics, 2 * NUM_ALL_CNTRS), dtype=np.float64)
     # create list of NIC names in the same order as Y
     nic_name_list: list[str] = []
@@ -70,7 +88,7 @@ def load_counters_single_job(counter_dir: str | Path) -> tuple[np.ndarray, list[
         nic_name = f"{nic_file.parent.parent.name}/{nic_file.parent.name}"
         nic_name_list.append(nic_name)
 
-        y_nic, n_total = load_counters_single_node(nic_file)
+        y_nic, n_total = load_counters_single_node(nic_file, window_s)
         vector_y[nic_idx, :] = y_nic
         nic_recv_msgs[nic_name] = n_total
 
@@ -90,13 +108,19 @@ def load_counters_single_job(counter_dir: str | Path) -> tuple[np.ndarray, list[
 # =============================================================
 # Single node loader
 # =============================================================
-def load_counters_single_node(counter_file: Path) -> tuple[np.ndarray, int]:
+def load_counters_single_node(
+    counter_file: Path,
+    window_s: float | None = None,
+) -> tuple[np.ndarray, int]:
     """
     Load counters.csv for a single NIC.
 
     counters.csv is the delta (after - before).
     It has three columns:
         counter_name, direction, value
+
+    If window_s is given, background counts are subtracted before building y
+    and L_k (see _subtract_background).
 
     Returns
     -------
@@ -114,6 +138,9 @@ def load_counters_single_node(counter_file: Path) -> tuple[np.ndarray, int]:
         )
 
     counter_lookup: dict[str, float] = dict(zip(df["counter_name"], df["value"], strict=True))
+
+    if window_s is not None:
+        counter_lookup = _subtract_background(counter_lookup, window_s)
 
     # check that all expected counters are present
     missing = [name for name in ALL_CNTRS if name not in counter_lookup]
@@ -136,14 +163,35 @@ def load_counters_single_node(counter_file: Path) -> tuple[np.ndarray, int]:
             + "\n".join(f"  - {m}" for m in missing_msg)
         )
 
-    n_total = int(counter_lookup["lpe_net_match_priority_0"]) + int(
-        counter_lookup["lpe_net_match_overflow_0"]
+    n_total = round(
+        counter_lookup["lpe_net_match_priority_0"] + counter_lookup["lpe_net_match_overflow_0"]
     )
 
     if n_total < 0:
         raise ValueError(f"{counter_file}: negative total message count ({n_total}).")
 
     return y_node, n_total
+
+
+# =============================================================
+# Background subtraction
+# =============================================================
+def _subtract_background(
+    counter_lookup: dict[str, float],
+    window_s: float,
+) -> dict[str, float]:
+    """
+    Remove idle-NIC traffic from the counters of one NIC.
+
+    corrected = max(value - BACKGROUND_RATES[name] * window_s, 0)
+    Counters without a background rate are returned unchanged. Clipping at
+    zero keeps short or quiet jobs from producing negative counts.
+    """
+    corrected = dict(counter_lookup)
+    for name, rate in BACKGROUND_RATES.items():
+        if name in corrected:
+            corrected[name] = max(corrected[name] - rate * window_s, 0.0)
+    return corrected
 
 
 # =============================================================

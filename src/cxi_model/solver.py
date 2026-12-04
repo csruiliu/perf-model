@@ -16,6 +16,8 @@ from scipy.sparse import eye as sp_eye
 
 from cxi_model.constants import (
     COUNTER_GROUPS,
+    FEAS_ABS_TOL,
+    FEAS_REL_TOL,
     FIT_ABS_TOL,
     FIT_REL_TOL_LADDER,
     OBJ_ABS_TOL,
@@ -175,7 +177,7 @@ def _solve_joint_fit(
     objective = cp.Minimize(cp.sum_squares(weighted_residual))
 
     constraints: list = [
-        cp.sum(msgs_recv, axis=1) == recv_totals / count_scale,  # receive totals anchor each NIC
+        cp.sum(msgs_recv, axis=1) <= recv_totals / count_scale,  # receive totals anchor each NIC
         cp.sum(msgs_send, axis=0) == cp.sum(msgs_recv, axis=0),  # per-bin job-wide conservation
     ]
     if support is not None:
@@ -185,23 +187,41 @@ def _solve_joint_fit(
             constraints.append(vec_u[:, num_msg_sizes + off] == 0)
 
     prob = cp.Problem(objective, constraints)
+    off_cols = None if support is None else np.flatnonzero(~np.tile(support, 2))
 
+    x_val = None
     for solver in QP_SOLVER_LIST:
         try:
             prob.solve(solver=solver, verbose=False, canon_backend=cp.SCIPY_CANON_BACKEND)
-            if vec_u.value is not None and prob.status in (cp.OPTIMAL, cp.OPTIMAL_INACCURATE):
-                break
         except cp.SolverError:
             continue
+        if vec_u.value is None or prob.status not in (cp.OPTIMAL, cp.OPTIMAL_INACCURATE):
+            continue
+        # back to message counts; clip solver round-off below zero
+        candidate = np.maximum(vec_u.value, 0.0) * count_scale / pkts_per_msg
+        if off_cols is not None:
+            candidate[:, off_cols] = 0.0
+        if _meets_constraints(candidate, recv_totals, num_msg_sizes):
+            x_val = candidate
+            break
 
-    if vec_u.value is None:
-        warnings.warn("All solvers failed. Returning zeros.", stacklevel=2)
+    if x_val is None:
+        warnings.warn("No solver returned a feasible solution. Returning zeros.", stacklevel=2)
         return np.zeros((num_nics, n_cols)), float("inf")
 
-    # back to message counts; clip solver round-off below zero
-    x_val = np.maximum(vec_u.value, 0.0) * count_scale / pkts_per_msg
     obj_val = float(np.sum((x_val @ matrix_a.T - vec_y) ** 2 / np.maximum(vec_y, 1.0)))
     return x_val, obj_val
+
+
+def _meets_constraints(vec_x: np.ndarray, recv_totals: np.ndarray, num_msg_sizes: int) -> bool:
+    """Check the Eq. (8) constraints (receives <= L_k) on a solution in message counts."""
+    tol = max(FEAS_ABS_TOL, FEAS_REL_TOL * float(np.sum(recv_totals)))
+    x_send = vec_x[:, :num_msg_sizes]
+    x_recv = vec_x[:, num_msg_sizes:]
+
+    recv_excess = np.max(x_recv.sum(axis=1) - recv_totals)  # only exceeding L_k is a violation
+    conservation = np.max(np.abs(x_send.sum(axis=0) - x_recv.sum(axis=0)))
+    return recv_excess <= tol and conservation <= tol
 
 
 # =============================================================
@@ -253,10 +273,16 @@ def _select_min_bins(
     recv_row = np.concatenate([np.zeros(num_msg_sizes), np.ones(num_msg_sizes)])
     recv_con = LinearConstraint(
         hstack([kron(eye_n, csr_matrix(recv_row)), csr_matrix((num_nics, num_msg_sizes))]),
+        -np.inf,
+        l_tilde,
+    )
+    '''
+    recv_con = LinearConstraint(
+        hstack([kron(eye_n, csr_matrix(recv_row)), csr_matrix((num_nics, num_msg_sizes))]),
         l_tilde,
         l_tilde,
     )
-
+    '''
     # --- sum_k x^send_{k,m} - sum_k x^recv_{k,m} = 0 ---
     eye_m = sp_eye(num_msg_sizes, format="csr")
     per_nic = hstack([eye_m, -eye_m])

@@ -100,11 +100,9 @@ RX_TC_SLICE: slice = slice(NUM_ALL_CNTRS + NUM_HIST_CNTRS, 2 * NUM_ALL_CNTRS)
 #     > 2048 B
 # =============================================================
 MSG_SIZES_PM: np.ndarray = np.array([
-    11, 74, 192, 202, 458, 970, 1994,
-    2  * 1024,  4  * 1024,  8  * 1024,  16 * 1024,
-    32 * 1024,  64 * 1024,  128 * 1024, 256 * 1024,
-    512 * 1024, 1024 * 1024, 2048 * 1024, 4096 * 1024,
-    8192 * 1024,
+    11, 74, 192, 458, 970, 2048,
+    4 * 1024, 8 * 1024, 16 * 1024, 32 * 1024, 128 * 1024, 512 * 1024,
+    2048 * 1024, 4096 * 1024, 8192 * 1024,
 ], dtype=np.float64)
 
 MSG_SIZES_FINE: np.ndarray = np.array([
@@ -229,3 +227,58 @@ LARGE_MSG_PKT_FACTOR: float = 1.0
 assert EAGER_EXTRA_REQ_SIDE in ("sender", "receiver"), "EAGER_EXTRA_REQ_SIDE must be 'sender' or 'receiver'"
 assert EAGER_EXTRA_REQ_PKTS >= 0, "EAGER_EXTRA_REQ_PKTS must be non-negative"
 assert LARGE_MSG_PKT_FACTOR > 0, "LARGE_MSG_PKT_FACTOR must be positive"
+
+# A solver answer is accepted only if it meets the constraints to within
+# max(FEAS_ABS_TOL, FEAS_REL_TOL * job message total) messages. Fallback
+# solvers (SCS, OSQP) can report "optimal" while violating them.
+FEAS_ABS_TOL: float = 0.5
+FEAS_REL_TOL: float = 1e-6
+
+# =============================================================
+# Background traffic
+#
+# Counter increments on an idle NIC (no job traffic), subtracted from every
+# job before fitting: y_corrected = max(y - rate * window_s, 0).
+# Source: idle step of omb_calibration.sbatch, mean of the two NICs.
+# Set BACKGROUND_IDLE_COUNTS = {} to disable the correction.
+# =============================================================
+
+# Length of the idle measurement window (seconds)
+BACKGROUND_IDLE_WINDOW_S: float = 60.0
+
+# Counter increments per NIC during the idle window
+BACKGROUND_IDLE_COUNTS: dict[str, float] = {
+    # TX histogram
+    "hni_tx_ok_64":             1332.5,
+    "hni_tx_ok_65_to_127":      6248.5,
+    "hni_tx_ok_128_to_255":      415.0,
+    "hni_tx_ok_256_to_511":      325.0,
+    "hni_tx_ok_512_to_1023":      14.0,
+    "hni_tx_ok_1024_to_2047":    464.0,
+    "hni_tx_ok_2048_to_4095":      3.0,
+    # TX traffic class
+    "hni_pkts_sent_by_tc_0":       0.0,
+    "hni_pkts_sent_by_tc_1":     665.0,
+    # RX histogram
+    "hni_rx_ok_64":             4896.0,
+    "hni_rx_ok_65_to_127":      6592.5,
+    "hni_rx_ok_128_to_255":      429.5,
+    "hni_rx_ok_256_to_511":      444.5,
+    "hni_rx_ok_512_to_1023":      10.0,
+    "hni_rx_ok_1024_to_2047":    343.5,
+    "hni_rx_ok_2048_to_4095":     11.5,
+    # RX traffic class
+    "hni_pkts_recv_by_tc_0":     997.5,
+    "hni_pkts_recv_by_tc_1":       0.0,
+    # receive matching (L_k)
+    "lpe_net_match_priority_0":  992.5,
+    "lpe_net_match_overflow_0":    0.0,
+}
+
+# Background rate per NIC (counts per second)
+BACKGROUND_RATES: dict[str, float] = {
+    name: count / BACKGROUND_IDLE_WINDOW_S for name, count in BACKGROUND_IDLE_COUNTS.items()
+}
+
+assert BACKGROUND_IDLE_WINDOW_S > 0, "BACKGROUND_IDLE_WINDOW_S must be positive"
+assert all(v >= 0 for v in BACKGROUND_IDLE_COUNTS.values()), "Idle counts must be non-negative"
