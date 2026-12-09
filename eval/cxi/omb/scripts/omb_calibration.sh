@@ -6,9 +6,9 @@
 #SBATCH -q sow
 #SBATCH -t 01:00:00
 #SBATCH -A nstaff
-##SBATCH --exclusive
+#SBATCH --exclusive
 ##SBATCH -w nid[004074,004138]
-#
+
 # Calibration runs for the packet-signature model.
 # Each message size runs ALONE, one direction (osu_bw: rank 0 -> rank 1),
 # with its own before/after counter snapshot, so every counter delta can be
