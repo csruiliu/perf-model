@@ -118,10 +118,7 @@ MSG_SIZES_FINE: np.ndarray = np.array([
 ], dtype=np.float64)
 
 MSG_SIZES_COARSE: np.ndarray = np.array([
-    8, 64, 128, 256, 512, 1024, 2048,
-    4  * 1024,  8  * 1024,  16 * 1024,  32 * 1024,
-    64 * 1024,  128 * 1024, 256 * 1024, 512 * 1024,
-    1024 * 1024, 2048 * 1024, 4096 * 1024, 8192 * 1024,
+    74, 2048, 16 * 1024, 512 * 1024, 8192 * 1024,
 ], dtype=np.float64)
 
 # dict of msg size sets
@@ -244,34 +241,34 @@ FEAS_REL_TOL: float = 1e-6
 # =============================================================
 
 # Length of the idle measurement window (seconds)
-BACKGROUND_IDLE_WINDOW_S: float = 60.0
+BACKGROUND_IDLE_WINDOW_S: float = 900.0
 
 # Counter increments per NIC during the idle window
 BACKGROUND_IDLE_COUNTS: dict[str, float] = {
     # TX histogram
-    "hni_tx_ok_64":             1332.5,
-    "hni_tx_ok_65_to_127":      6248.5,
-    "hni_tx_ok_128_to_255":      415.0,
-    "hni_tx_ok_256_to_511":      325.0,
-    "hni_tx_ok_512_to_1023":      14.0,
-    "hni_tx_ok_1024_to_2047":    464.0,
+    "hni_tx_ok_64":            20347.0,
+    "hni_tx_ok_65_to_127":     97543.0,
+    "hni_tx_ok_128_to_255":      444.0,
+    "hni_tx_ok_256_to_511":     4949.0,
+    "hni_tx_ok_512_to_1023":     174.0,
+    "hni_tx_ok_1024_to_2047":   1289.0,
     "hni_tx_ok_2048_to_4095":      3.0,
     # TX traffic class
     "hni_pkts_sent_by_tc_0":       0.0,
-    "hni_pkts_sent_by_tc_1":     665.0,
+    "hni_pkts_sent_by_tc_1":   10087.0,
     # RX histogram
-    "hni_rx_ok_64":             4896.0,
-    "hni_rx_ok_65_to_127":      6592.5,
-    "hni_rx_ok_128_to_255":      429.5,
-    "hni_rx_ok_256_to_511":      444.5,
-    "hni_rx_ok_512_to_1023":      10.0,
-    "hni_rx_ok_1024_to_2047":    343.5,
-    "hni_rx_ok_2048_to_4095":     11.5,
+    "hni_rx_ok_64":            79847.0,
+    "hni_rx_ok_65_to_127":    102071.0,
+    "hni_rx_ok_128_to_255":      699.0,
+    "hni_rx_ok_256_to_511":     5783.0,
+    "hni_rx_ok_512_to_1023":     170.0,
+    "hni_rx_ok_1024_to_2047":    444.0,
+    "hni_rx_ok_2048_to_4095":     12.0,
     # RX traffic class
-    "hni_pkts_recv_by_tc_0":     997.5,
+    "hni_pkts_recv_by_tc_0":   15130.0,
     "hni_pkts_recv_by_tc_1":       0.0,
     # receive matching (L_k)
-    "lpe_net_match_priority_0":  992.5,
+    "lpe_net_match_priority_0": 9563.0,
     "lpe_net_match_overflow_0":    0.0,
 }
 
