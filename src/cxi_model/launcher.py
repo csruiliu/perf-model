@@ -43,14 +43,22 @@ def main():
     )
 
     parser.add_argument(
-        "-w",
+        "--subtract_background",
+        action="store_true",
+        help="Subtract idle background traffic from the counters (requires --window_s)",
+    )
+
+    parser.add_argument(
         "--window_s",
         type=float,
         default=None,
-        help="Counter window length in seconds; if given, background traffic is subtracted",
+        help="Counter window length in seconds; used only with --subtract_background",
     )
 
     args = parser.parse_args()
+
+    if args.subtract_background and args.window_s is None:
+        parser.error("--subtract_background requires --window_s")
 
     # Resolve message size set
     msg_size_sets = MSG_SIZE_SETS[args.msg_set]
@@ -66,8 +74,9 @@ def main():
     # Y has shape (num_nics, 2 * NUM_ALL_CNTRS)
     # The first NUM_ALL_CNTRS columns are TX counters and the next NUM_ALL_CNTRS columns are RX counters
     # nic_recv_msgs holds L_k (receive-matching totals); send totals are not pre-estimated.
-    # If --window_s is given, idle background traffic is subtracted from Y and L_k.
-    y_solver, n_names, nic_recv_msgs = load_counters_single_job(args.counter_dir, args.window_s)
+    y_solver, n_names, nic_recv_msgs = load_counters_single_job(
+        args.counter_dir, subtract_background=args.subtract_background, window_s=args.window_s
+    )
     # ----------------------------------------------------------
     # Step 2 — Build signature matrix A
     # ----------------------------------------------------------

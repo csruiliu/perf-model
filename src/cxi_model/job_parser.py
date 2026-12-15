@@ -24,8 +24,7 @@ from cxi_model.constants import (
 # Top-level loader — single run
 # =============================================================
 def load_counters_single_job(
-    counter_dir: str | Path,
-    window_s: float | None = None,
+    counter_dir: str | Path, subtract_background: bool = False, window_s: float | None = None
 ) -> tuple[np.ndarray, list[str], dict[str, int]]:
     """
     Load all hardware counters from the three-level results directory.
@@ -38,10 +37,13 @@ def load_counters_single_job(
     counter_dir : str or Path
         Top-level directory named by SLURM job ID.
         Example: "/pscratch/.../results/OMB_12345678"
+    subtract_background : bool
+        If True, background traffic (BACKGROUND_RATES * window_s) is subtracted
+        from every counter, including L_k. If False (default), counters are
+        used as collected and window_s is ignored.
     window_s : float or None
-        Length (seconds) of the job's counter window. If given, background
-        traffic (BACKGROUND_RATES * window_s) is subtracted from every counter,
-        including L_k. If None, counters are used as collected.
+        Length (seconds) of the job's counter window. Required when
+        subtract_background is True.
 
     Returns
     -------
@@ -57,10 +59,13 @@ def load_counters_single_job(
         raise NotADirectoryError(f"Not a directory: {counter_dir}")
 
     print(f"Loading counters from: {counter_dir}")
-    if window_s is not None:
-        if window_s <= 0:
-            raise ValueError(f"window_s must be positive, got {window_s}")
+    if subtract_background:
+        if window_s is None or window_s <= 0:
+            raise ValueError(f"subtract_background=True needs a positive window_s, got {window_s}")
         print(f"Subtracting background over a {window_s:.1f} s window")
+    else:
+        window_s = None
+        print("Background subtraction: off")
 
     # find and sort all <node>/cxi*/counters.csv files inside counter_dir
     nic_files = sorted(f for f in counter_dir.glob("*/cxi*/counters.csv") if f.is_file())
@@ -109,8 +114,7 @@ def load_counters_single_job(
 # Single node loader
 # =============================================================
 def load_counters_single_node(
-    counter_file: Path,
-    window_s: float | None = None,
+    counter_file: Path, window_s: float | None = None
 ) -> tuple[np.ndarray, int]:
     """
     Load counters.csv for a single NIC.
@@ -176,10 +180,7 @@ def load_counters_single_node(
 # =============================================================
 # Background subtraction
 # =============================================================
-def _subtract_background(
-    counter_lookup: dict[str, float],
-    window_s: float,
-) -> dict[str, float]:
+def _subtract_background(counter_lookup: dict[str, float], window_s: float) -> dict[str, float]:
     """
     Remove idle-NIC traffic from the counters of one NIC.
 
@@ -198,9 +199,7 @@ def _subtract_background(
 # Validation
 # =============================================================
 def _validate(
-    vector_y: np.ndarray,
-    node_names: list[str],
-    node_recv_msg_counts: dict[str, int],
+    vector_y: np.ndarray, node_names: list[str], node_recv_msg_counts: dict[str, int]
 ) -> None:
     """Check loaded counter data for common issues."""
     if not node_names:
