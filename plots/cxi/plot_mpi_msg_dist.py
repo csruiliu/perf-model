@@ -97,7 +97,7 @@ def main():
         (-width / 2 - 0.01, measure_vals, measure_color),
         (width / 2 + 0.01, predict_vals, predict_color),
     ):
-        for xi, v in zip(x, vals):
+        for xi, v in zip(x, vals, strict=False):
             if v <= 0:
                 ax.text(
                     xi + offset,
