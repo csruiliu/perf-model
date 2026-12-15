@@ -118,7 +118,7 @@ def main():
     ax.set_ylim(bottom=1, top=ymax * 20)
     ax.set_xticks(x)
     ax.set_xticklabels(bin_labels)
-    ax.set_xlabel("Message Size Bin (Sending)", fontsize=14)
+    ax.set_xlabel("Message Size Bin", fontsize=14)
     ax.set_ylabel("Count (log scale)", fontsize=14)
     ax.legend(framealpha=1, facecolor="white")
 
